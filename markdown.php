@@ -1,91 +1,49 @@
 <?php
-/**
- * Simple Markdown to HTML converter.
- * Supports a small subset of Markdown:
- * - Headings (# through ######)
- * - Emphasis (*, _, **, __)
- * - Inline code (`code`)
- * - Links [text](url)
- * - Unordered lists starting with - or *
- * - Ordered lists starting with 1. 2. etc
- * - Paragraphs separated by blank lines
- *
- * HTML in the source text is escaped to prevent XSS.
- */
-function render_markdown(string $text): string {
-    $text = str_replace(["\r\n", "\r"], "\n", $text);
-    $lines = explode("\n", trim($text));
-    $html = '';
-    $listType = null;
-    $paragraph = '';
+require_once __DIR__ . '/vendor/autoload.php';
 
-    $flushParagraph = function () use (&$html, &$paragraph) {
-        if ($paragraph !== '') {
-            $html .= '<p>' . render_markdown_inline(trim($paragraph)) . "</p>\n";
-            $paragraph = '';
-        }
-    };
+use League\CommonMark\CommonMarkConverter;
 
-    $closeList = function () use (&$html, &$listType) {
-        if ($listType) {
-            $html .= '</' . $listType . ">\n";
-            $listType = null;
-        }
-    };
+function unwrap_markdown_document_fences(string $text): string {
+    $trimmed = trim($text);
+    $fencePattern = '/```(?:markdown|md)[ \t]*\R(.*?)\R```[ \t]*/is';
 
-    foreach ($lines as $line) {
-        if (preg_match('/^#{1,6} /', $line)) {
-            $closeList();
-            $flushParagraph();
-            $level = strspn($line, '#');
-            $content = trim(substr($line, $level));
-            $html .= '<h' . $level . '>' . render_markdown_inline($content) . '</h' . $level . ">\n";
-        } elseif (preg_match('/^(?:\-|\*)\s+/', $line)) {
-            $flushParagraph();
-            if ($listType !== 'ul') {
-                $closeList();
-                $html .= "<ul>\n";
-                $listType = 'ul';
-            }
-            $item = preg_replace('/^(?:\-|\*)\s+/', '', $line);
-            $html .= '<li>' . render_markdown_inline($item) . "</li>\n";
-        } elseif (preg_match('/^\d+\.\s+/', $line)) {
-            $flushParagraph();
-            if ($listType !== 'ol') {
-                $closeList();
-                $html .= "<ol>\n";
-                $listType = 'ol';
-            }
-            $item = preg_replace('/^\d+\.\s+/', '', $line);
-            $html .= '<li>' . render_markdown_inline($item) . "</li>\n";
-        } elseif (trim($line) === '') {
-            $closeList();
-            $flushParagraph();
-        } else {
-            $closeList();
-            if ($paragraph !== '') {
-                $paragraph .= ' ';
-            }
-            $paragraph .= $line;
-        }
+    if (
+        preg_match_all($fencePattern, $trimmed, $matches)
+        && trim(preg_replace($fencePattern, '', $trimmed)) === ''
+    ) {
+        return implode("\n\n", $matches[1]);
     }
 
-    $closeList();
-    $flushParagraph();
-    return $html;
+    return $text;
 }
 
-function render_markdown_inline(string $text): string {
-    $text = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    // code
-    $text = preg_replace('/`([^`]+)`/', '<code>$1</code>', $text);
-    // strong
-    $text = preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', $text);
-    $text = preg_replace('/__(.+?)__/s', '<strong>$1</strong>', $text);
-    // emphasis
-    $text = preg_replace('/\*(.+?)\*/s', '<em>$1</em>', $text);
-    $text = preg_replace('/_(.+?)_/s', '<em>$1</em>', $text);
-    // links
-    $text = preg_replace('/\[([^\]]+)\]\(([^\)]+)\)/', '<a href="$2">$1</a>', $text);
-    return $text;
+function get_post_heading_title(string $text): ?string {
+    $normalized = unwrap_markdown_document_fences($text);
+    $lines = preg_split('/\R/', $normalized, 2);
+    $first_line = $lines[0] ?? '';
+
+    if (!preg_match('/^# (.+)$/u', $first_line)) {
+        return null;
+    }
+
+    $rendered = render_markdown($first_line);
+    if (!preg_match('/<h1>(.*?)<\/h1>/s', $rendered, $matches)) {
+        return null;
+    }
+
+    $title = trim(html_entity_decode(strip_tags($matches[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    return $title !== '' ? $title : null;
+}
+
+function render_markdown(string $text): string {
+    static $converter = null;
+
+    if (!$converter) {
+        $converter = new CommonMarkConverter([
+            'html_input' => 'escape',
+            'allow_unsafe_links' => false,
+        ]);
+    }
+
+    return $converter->convert(unwrap_markdown_document_fences($text))->getContent();
 }

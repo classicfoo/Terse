@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/date_helpers.php';
+require_once __DIR__ . '/title_helpers.php';
+require_once __DIR__ . '/visibility_helpers.php';
 
 session_start();
 
@@ -31,4 +34,5 @@ function logout() {
     session_unset();
     session_destroy();
 }
+
 ?>

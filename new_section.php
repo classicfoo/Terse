@@ -14,16 +14,20 @@ if ($parent_id) {
 }
 $title = '';
 $template = '';
-$is_public = get_default_section_visibility();
+$can_be_public = can_be_public_in_section($parent_id);
+$is_public = $_SERVER['REQUEST_METHOD'] === 'POST'
+    ? (isset($_POST['is_public']) && $_POST['is_public'] === '0' ? 0 : 1)
+    : ($can_be_public ? get_default_section_visibility() : 0);
 $message = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $title = trim($_POST['title'] ?? '');
-    $title = ucwords(strtolower($title));
+    $title = capitalize_title_words($title);
     $template = $_POST['template'] ?? '';
-    $visibility = $_POST['visibility'] ?? ($is_public ? 'public' : 'private');
-    $is_public = $visibility === 'public' ? 1 : 0;
-    if ($title) {
+    $is_public = isset($_POST['is_public']) && $_POST['is_public'] === '0' ? 0 : 1;
+    if ($title && $is_public && !$can_be_public) {
+        $message = 'This section cannot be public because its parent section is private.';
+    } elseif ($title) {
         $stmt = $db->prepare("INSERT INTO sections (title, parent_id, template, is_public) VALUES (?, ?, ?, ?)");
         $stmt->execute([$title, $parent_id ?: null, $template, $is_public]);
         if ($parent_id) {
@@ -43,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>New Section</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=<?php echo filemtime(__DIR__ . '/styles.css'); ?>">
 </head>
 <body>
 <h1><a href="index.php"><?php echo htmlspecialchars($blog_title); ?></a></h1>
@@ -58,24 +62,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <label for="template">Template</label>
         <textarea name="template" id="template" rows="8" cols="60"><?php echo htmlspecialchars($template); ?></textarea>
     </div>
-    <fieldset>
-        <legend>Visibility</legend>
-        <label>
-            <input type="radio" name="visibility" value="public" <?php echo $is_public ? 'checked' : ''; ?>>
-            Public
-        </label>
-        <label>
-            <input type="radio" name="visibility" value="private" <?php echo !$is_public ? 'checked' : ''; ?>>
-            Private
-        </label>
-    </fieldset>
+    <div class="form-field">
+        <span>Visibility</span>
+        <label><input type="radio" name="is_public" value="1" <?php echo $is_public ? 'checked' : ''; ?>> Public</label>
+        <label><input type="radio" name="is_public" value="0" <?php echo !$is_public ? 'checked' : ''; ?>> Private</label>
+    </div>
     <input type="hidden" name="parent_id" value="<?php echo htmlspecialchars($parent_id); ?>">
     <button type="submit">Create</button>
 </form>
 <?php if ($parent): ?>
 <p><a href="view_section.php?id=<?php echo $parent['id']; ?>">Back to <?php echo htmlspecialchars($parent['title']); ?></a></p>
 <?php else: ?>
-<p><a href="index.php">Back to index</a></p>
+<p><a href="index.php">Back to Index</a></p>
 <?php endif; ?>
 </body>
 </html>
